@@ -1,6 +1,6 @@
 # Inventory API
 
-Inventory management API for a small shop. So far it is a skeleton with a single endpoint, `GET /health`.
+Inventory management API for a small shop. So far Workers can sign in and see their own data.
 
 Stack: TypeScript, Express, Drizzle, SQLite.
 
@@ -10,13 +10,37 @@ Requires Node.js 24 or newer.
 
 ```
 npm install
+npm run db:migrate
+npm run admin:create
 npm run dev
 ```
 
-Then open <http://localhost:3000/health>. The response is:
+- `db:migrate` creates the database and its tables. Run it again whenever new migrations appear: without them the server does not start.
+- `admin:create` asks for the Name, Login and password of the first Administrator. The password is not shown while you type it.
+- `dev` starts the server at <http://localhost:3000>.
 
-- `200` and `{ "status": "ok" }` when the database works;
-- `503` and `{ "status": "error" }` when it does not. The details are in the server console.
+> [!WARNING]
+> The API is not ready to be exposed to the internet. Before that, `NODE_ENV=production` and HTTPS are required, and protection against password guessing must be added.
+
+## Endpoints
+
+Every endpoint except `GET /health` and `POST /login` requires a Session. Without one, any address returns `401`.
+
+| Request | What it does | Responses |
+| --- | --- | --- |
+| `GET /health` | Check that the API works | `200` and `{ "status": "ok" }`, or `503` and `{ "status": "error" }` when the database does not work; the details are in the server console |
+| `POST /login` | Sign in with `login` and `password` in a JSON body | `200`, your own data and the Session cookie; `400` when something is missing; `401` when the Login or password is wrong |
+| `GET /me` | Show who is signed in | `200` and your own data |
+
+Your own data looks like this:
+
+```json
+{ "id": 1, "name": "Olena Koval", "login": "olena", "role": "administrator" }
+```
+
+The Session cookie works for seven days. Signing in again ends the previous Session.
+
+Errors look like this: `{ "error": "Wrong login or password" }`.
 
 ## Commands
 
@@ -28,9 +52,8 @@ Then open <http://localhost:3000/health>. The response is:
 | `npm test` | Run the tests |
 | `npm run typecheck` | Check types without building |
 | `npm run db:generate` | Create a migration from changes in `src/db/schema.ts` |
-| `npm run db:migrate` | Apply migrations to the database |
-
-There are no tables yet, so the `db:*` commands become useful once the first table is added.
+| `npm run db:migrate` | Create the database if needed and apply migrations to it |
+| `npm run admin:create` | Create an Administrator; also helps when the only one forgot their password |
 
 ## Settings
 
@@ -39,4 +62,5 @@ Set these as environment variables:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `3000` | Port the server listens on |
-| `DATABASE_PATH` | `data/inventory.db` | Database file; its folder is created on server start |
+| `DATABASE_PATH` | `data/inventory.db` | Database file; `npm run db:migrate` creates it together with its folder |
+| `NODE_ENV` | not set | Set to `production` to send the Session cookie only over HTTPS |
