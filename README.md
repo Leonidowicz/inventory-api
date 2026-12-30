@@ -1,6 +1,6 @@
 # Inventory API
 
-Inventory management API for a small shop. So far Workers can sign in, see their own data, see Products with their Stock and history, record Receipts and log out, and Administrators can also add Products, add and list Workers, set their passwords, and deactivate or activate them.
+Inventory management API for a small shop. So far Workers can sign in, see their own data, see Products with their Stock and history, record Receipts and Withdrawals and log out, and Administrators can also add Products, add and list Workers, set their passwords, and deactivate or activate them.
 
 Stack: TypeScript, Express, Drizzle, SQLite.
 
@@ -42,6 +42,7 @@ Every endpoint except `GET /health` and `POST /login` requires a Session. Withou
 | `POST /products` | Add a Product with `name`, `sku` and `unit` (`piece`, `kilogram`, `litre` or `metre`) in a JSON body. Administrators only | `201` and the new Product; `400` when the data is invalid; `403` for a Storekeeper; `409` when the SKU is taken |
 | `GET /products/:id/movements` | Show the history of a Product: all its Movements, newest first | `200` and a list of Movements; `404` when there is no such Product |
 | `POST /products/:id/receipts` | Record a Receipt with `quantity` (a whole number from 1 to 1,000,000) and an optional `comment` (at most 500 characters) in a JSON body | `201` and the new Movement; `400` when the data is invalid; `404` when there is no such Product |
+| `POST /products/:id/withdrawals` | Record a Withdrawal with `quantity` and an optional `comment` in a JSON body, under the same rules as for a Receipt | `201` and the new Movement; `400` when the data is invalid; `404` when there is no such Product; `409` when there is not enough Stock, with the available quantity |
 
 Your own data looks like this:
 
@@ -63,7 +64,7 @@ A Product looks like this:
 { "id": 1, "name": "Nails 50 mm", "sku": "NAIL-50", "unit": "kilogram", "stock": 50 }
 ```
 
-The SKU is always returned in uppercase, and its letter case does not matter when checking whether it is taken. Different Products may have the same Name. Stock is calculated from the Product's Movements, so a new Product has zero Stock.
+The SKU is always returned in uppercase, and its letter case does not matter when checking whether it is taken. Different Products may have the same Name. Stock is calculated from the Product's Movements, so a new Product has zero Stock. Stock is never negative: a Withdrawal larger than the Stock is refused with a message such as `Not enough stock: 40 available`, and nothing is recorded.
 
 A Movement looks like this:
 
@@ -79,7 +80,7 @@ A Movement looks like this:
 }
 ```
 
-`stockAfter` is the Stock right after that Movement. Without a comment, `comment` is `null`. The server sets the time and the Worker itself and ignores them in the body. A Movement cannot be changed or deleted, and it keeps showing its Worker even after they are deactivated.
+`type` is `receipt` or `withdrawal`. `quantity` is positive for both, although a Withdrawal lowers Stock. `stockAfter` is the Stock right after that Movement. Without a comment, `comment` is `null`. The server sets the time and the Worker itself and ignores them in the body. A Movement cannot be changed or deleted, and it keeps showing its Worker even after they are deactivated.
 
 The Session cookie works for seven days. Signing in again ends the previous Session, and logging out, getting a new password or being deactivated ends the current one immediately.
 

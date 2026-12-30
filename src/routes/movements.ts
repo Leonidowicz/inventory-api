@@ -1,7 +1,7 @@
-import express, { Router } from "express";
+import express, { Router, type RequestHandler } from "express";
 import { signedInWorker } from "../authentication.js";
 import type { Database } from "../db/database.js";
-import { listMovements, movementData, recordReceipt } from "../movements.js";
+import { listMovements, movementData, recordReceipt, recordWithdrawal } from "../movements.js";
 import { productNotFound } from "../products.js";
 import { parseId } from "./id.js";
 
@@ -13,7 +13,18 @@ export function movementsRouter(db: Database): Router {
     res.json(listMovements(db, productId).map(movementData));
   });
 
-  router.post("/products/:id/receipts", express.json(), (req, res) => {
+  router.post("/products/:id/receipts", express.json(), recordWith(db, recordReceipt));
+  router.post("/products/:id/withdrawals", express.json(), recordWith(db, recordWithdrawal));
+
+  return router;
+}
+
+/** Handles a request to record a Movement, which `record` saves. */
+function recordWith(
+  db: Database,
+  record: typeof recordReceipt,
+): RequestHandler<{ id: string }> {
+  return (req, res) => {
     // Without a JSON body, `req.body` is undefined.
     const { quantity, comment } = req.body ?? {};
     if (typeof quantity !== "number" || (comment != null && typeof comment !== "string")) {
@@ -23,9 +34,7 @@ export function movementsRouter(db: Database): Router {
       return;
     }
     const productId = parseId(req.params.id, productNotFound);
-    const receipt = recordReceipt(db, productId, signedInWorker(res), { quantity, comment });
-    res.status(201).json(movementData(receipt));
-  });
-
-  return router;
+    const movement = record(db, productId, signedInWorker(res), { quantity, comment });
+    res.status(201).json(movementData(movement));
+  };
 }

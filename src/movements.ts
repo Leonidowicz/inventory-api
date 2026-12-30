@@ -3,7 +3,7 @@ import type { Database } from "./db/database.js";
 import { movements, workers, type Movement, type Worker } from "./db/schema.js";
 import { getProduct } from "./products.js";
 import { hasLength } from "./text-rules.js";
-import { UserError } from "./user-error.js";
+import { ConflictError, UserError } from "./user-error.js";
 
 export interface NewMovement {
   quantity: number;
@@ -24,24 +24,50 @@ export function recordReceipt(
 ): MovementWithDetails {
   const quantity = parseQuantity(input.quantity);
   const comment = parseComment(input.comment);
+  return saveMovement(db, productId, worker, { type: "receipt", quantity, comment });
+}
+
+/**
+ * Records goods that left. Throws a `UserError` if the data is invalid, a `NotFoundError` if there
+ * is no such Product, a `ConflictError` if there is not enough Stock.
+ */
+export function recordWithdrawal(
+  db: Database,
+  productId: number,
+  worker: Worker,
+  input: NewMovement,
+): MovementWithDetails {
+  const quantity = -parseQuantity(input.quantity);
+  const comment = parseComment(input.comment);
+  return saveMovement(db, productId, worker, { type: "withdrawal", quantity, comment });
+}
+
+/**
+ * Here `quantity` is what the Movement adds to Stock, so it is negative when Stock goes down.
+ * Throws a `NotFoundError` if there is no such Product, a `ConflictError` if Stock would become
+ * negative.
+ */
+function saveMovement(
+  db: Database,
+  productId: number,
+  worker: Worker,
+  movement: Pick<Movement, "type" | "quantity" | "comment">,
+): MovementWithDetails {
   return db.transaction(
     (tx) => {
       const { stock } = getProduct(tx, productId);
-      const movement = tx
+      const stockAfter = stock + movement.quantity;
+      if (stockAfter < 0) {
+        throw new ConflictError(`Not enough stock: ${stock} available`);
+      }
+      const saved = tx
         .insert(movements)
-        .values({
-          productId,
-          workerId: worker.id,
-          type: "receipt",
-          quantity,
-          comment,
-          recordedAt: new Date(),
-        })
+        .values({ ...movement, productId, workerId: worker.id, recordedAt: new Date() })
         .returning()
         .get();
-      return { ...movement, workerName: worker.name, stockAfter: stock + quantity };
+      return { ...saved, workerName: worker.name, stockAfter };
     },
-    // Locks the database before Stock is read, so that it is still right when the Receipt is saved.
+    // Locks the database before Stock is read, so that it is still right when the Movement is saved.
     { behavior: "immediate" },
   );
 }
@@ -84,7 +110,8 @@ export function movementData(movement: MovementWithDetails) {
   return {
     id,
     type,
-    quantity,
+    // The type already says that a Withdrawal lowers Stock, so its quantity is shown as entered.
+    quantity: type === "withdrawal" ? -quantity : quantity,
     comment,
     recordedAt,
     recordedBy: { id: workerId, name: workerName },

@@ -1,5 +1,5 @@
 import request from "supertest";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { createApp } from "../src/app.js";
 import { db } from "./migrated-database.js";
 import { signInAsAdministrator, signInAsStorekeeper } from "./signed-in-clients.js";
@@ -38,6 +38,90 @@ test("a recorded Receipt is returned with the Worker, the time and the Stock aft
   const recordedAt = Date.parse(response.body.recordedAt);
   expect(recordedAt).toBeGreaterThanOrEqual(before);
   expect(recordedAt).toBeLessThanOrEqual(Date.now());
+});
+
+test("a recorded Withdrawal is returned with a positive quantity, lowers Stock and appears in the history", async () => {
+  const administrator = await signInAsAdministrator();
+  const product = await addProduct(administrator);
+  const receipt = await administrator.post(`${product}/receipts`).send({ quantity: 50 });
+  const storekeeper = await signInAsStorekeeper();
+
+  const first = await storekeeper
+    .post(`${product}/withdrawals`)
+    .send({ quantity: 10, comment: "Sold" });
+  const second = await administrator.post(`${product}/withdrawals`).send({ quantity: 5 });
+
+  expect(first.status).toBe(201);
+  expect(first.body).toEqual({
+    id: expect.any(Number),
+    type: "withdrawal",
+    quantity: 10,
+    comment: "Sold",
+    recordedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
+    recordedBy: { id: (await storekeeper.get("/me")).body.id, name: "Taras Bondar" },
+    stockAfter: 40,
+  });
+  expect(second.status).toBe(201);
+  expect(second.body).toMatchObject({ quantity: 5, comment: null, stockAfter: 35 });
+  expect((await storekeeper.get(`${product}/movements`)).body).toEqual([
+    second.body,
+    first.body,
+    receipt.body,
+  ]);
+  expect((await storekeeper.get(product)).body.stock).toBe(35);
+});
+
+test("withdrawing exactly all of the Stock leaves 0", async () => {
+  const administrator = await signInAsAdministrator();
+  const product = await addProduct(administrator);
+  await administrator.post(`${product}/receipts`).send({ quantity: 50 });
+
+  const response = await administrator.post(`${product}/withdrawals`).send({ quantity: 50 });
+
+  expect(response.status).toBe(201);
+  expect(response.body).toMatchObject({ quantity: 50, stockAfter: 0 });
+  expect((await administrator.get(product)).body.stock).toBe(0);
+});
+
+test.each([
+  [40, 41],
+  [0, 1],
+])("with a Stock of %i, a Withdrawal of %i returns 409 and records nothing", async (stock, quantity) => {
+  const administrator = await signInAsAdministrator();
+  const product = await addProduct(administrator);
+  if (stock > 0) {
+    await administrator.post(`${product}/receipts`).send({ quantity: stock });
+  }
+  const history = (await administrator.get(`${product}/movements`)).body;
+
+  const response = await administrator.post(`${product}/withdrawals`).send({ quantity });
+
+  expect(response.status).toBe(409);
+  expect(response.body).toEqual({ error: `Not enough stock: ${stock} available` });
+  expect((await administrator.get(`${product}/movements`)).body).toEqual(history);
+  expect((await administrator.get(product)).body.stock).toBe(stock);
+});
+
+test("of several Withdrawals sent at once, only those the Stock is enough for succeed", async () => {
+  const administrator = await signInAsAdministrator();
+  const product = await addProduct(administrator);
+  await administrator.post(`${product}/receipts`).send({ quantity: 50 });
+
+  const responses = await Promise.all(
+    Array.from({ length: 8 }, () =>
+      administrator.post(`${product}/withdrawals`).send({ quantity: 20 }),
+    ),
+  );
+
+  const recorded = responses.filter(({ status }) => status === 201);
+  const refused = responses.filter(({ status }) => status === 409);
+  expect(recorded).toHaveLength(2);
+  expect(refused).toHaveLength(6);
+  for (const response of refused) {
+    expect(response.body).toEqual({ error: "Not enough stock: 10 available" });
+  }
+  expect((await administrator.get(product)).body.stock).toBe(10);
+  expect((await administrator.get(`${product}/movements`)).body).toHaveLength(3);
 });
 
 test("the history has only the Movements of that Product, newest first, and Stock is their sum", async () => {
@@ -95,55 +179,69 @@ const wrongTypes =
 const quantityRule = "Quantity must be a whole number from 1 to 1000000";
 const commentRule = "Comment must be at most 500 characters long";
 
-test.each([
-  ["no body", undefined, wrongTypes],
-  ["no quantity", { comment: "First delivery" }, wrongTypes],
-  ["a quantity sent as text", { quantity: "50" }, wrongTypes],
-  ["a quantity of null", { quantity: null }, wrongTypes],
-  ["a comment that is not text", { quantity: 50, comment: 5 }, wrongTypes],
-  ["a zero quantity", { quantity: 0 }, quantityRule],
-  ["a negative quantity", { quantity: -1 }, quantityRule],
-  ["a fractional quantity", { quantity: 1.5 }, quantityRule],
-  ["a quantity of 1,000,001", { quantity: 1_000_001 }, quantityRule],
-  ["a comment of 501 characters", { quantity: 50, comment: "c".repeat(501) }, commentRule],
-])("a Receipt with %s returns 400 and records nothing", async (_case, body, explanation) => {
-  const administrator = await signInAsAdministrator();
-  const product = await addProduct(administrator);
+describe.each([
+  ["Receipt", "receipts", 1],
+  ["Withdrawal", "withdrawals", -1],
+])("the data of a %s", (_type, address, direction) => {
+  test.each([
+    ["no body", undefined, wrongTypes],
+    ["no quantity", { comment: "First delivery" }, wrongTypes],
+    ["a quantity sent as text", { quantity: "50" }, wrongTypes],
+    ["a quantity of null", { quantity: null }, wrongTypes],
+    ["a comment that is not text", { quantity: 50, comment: 5 }, wrongTypes],
+    ["a zero quantity", { quantity: 0 }, quantityRule],
+    ["a negative quantity", { quantity: -1 }, quantityRule],
+    ["a fractional quantity", { quantity: 1.5 }, quantityRule],
+    ["a quantity of 1,000,001", { quantity: 1_000_001 }, quantityRule],
+    ["a comment of 501 characters", { quantity: 50, comment: "c".repeat(501) }, commentRule],
+  ])("%s returns 400 and records nothing", async (_case, body, explanation) => {
+    const administrator = await signInAsAdministrator();
+    const product = await addProduct(administrator);
+    const receipt = await administrator.post(`${product}/receipts`).send({ quantity: 1_000_000 });
 
-  const response = await administrator.post(`${product}/receipts`).send(body);
+    const response = await administrator.post(`${product}/${address}`).send(body);
 
-  expect(response.status).toBe(400);
-  expect(response.body).toEqual({ error: explanation });
-  expect((await administrator.get(`${product}/movements`)).body).toEqual([]);
-  expect((await administrator.get(product)).body.stock).toBe(0);
-});
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: explanation });
+    expect((await administrator.get(`${product}/movements`)).body).toEqual([receipt.body]);
+    expect((await administrator.get(product)).body.stock).toBe(1_000_000);
+  });
 
-test.each([1, 1_000_000])("a Receipt with the quantity %i is recorded", async (quantity) => {
-  const administrator = await signInAsAdministrator();
-  const product = await addProduct(administrator);
+  test.each([1, 1_000_000])("the quantity %i is recorded", async (quantity) => {
+    const administrator = await signInAsAdministrator();
+    const product = await addProduct(administrator);
+    await administrator.post(`${product}/receipts`).send({ quantity: 1_000_000 });
 
-  const response = await administrator.post(`${product}/receipts`).send({ quantity });
+    const response = await administrator.post(`${product}/${address}`).send({ quantity });
 
-  expect(response.status).toBe(201);
-  expect(response.body).toMatchObject({ quantity, stockAfter: quantity });
-});
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({
+      quantity,
+      stockAfter: 1_000_000 + direction * quantity,
+    });
+  });
 
-test.each([
-  ["missing", undefined, null],
-  ["null", null, null],
-  ["empty", "", null],
-  ["only spaces", "   ", null],
-  ["surrounded by spaces", "  First delivery  ", "First delivery"],
-  ["500 characters long without the spaces", ` ${"c".repeat(500)} `, "c".repeat(500)],
-])("a comment that is %s is saved without spaces around it, or as null when nothing is left", async (_case, comment, saved) => {
-  const administrator = await signInAsAdministrator();
-  const product = await addProduct(administrator);
+  test.each([
+    ["missing", undefined, null],
+    ["null", null, null],
+    ["empty", "", null],
+    ["only spaces", "   ", null],
+    ["surrounded by spaces", "  First delivery  ", "First delivery"],
+    ["500 characters long without the spaces", ` ${"c".repeat(500)} `, "c".repeat(500)],
+  ])("a comment that is %s is saved without spaces around it, or as null when nothing is left", async (_case, comment, saved) => {
+    const administrator = await signInAsAdministrator();
+    const product = await addProduct(administrator);
+    const receipt = await administrator.post(`${product}/receipts`).send({ quantity: 50 });
 
-  const response = await administrator.post(`${product}/receipts`).send({ quantity: 50, comment });
+    const response = await administrator.post(`${product}/${address}`).send({ quantity: 50, comment });
 
-  expect(response.status).toBe(201);
-  expect(response.body.comment).toBe(saved);
-  expect((await administrator.get(`${product}/movements`)).body).toEqual([response.body]);
+    expect(response.status).toBe(201);
+    expect(response.body.comment).toBe(saved);
+    expect((await administrator.get(`${product}/movements`)).body).toEqual([
+      response.body,
+      receipt.body,
+    ]);
+  });
 });
 
 test("a time, a Worker and other extra fields in the body are ignored", async () => {
@@ -173,15 +271,18 @@ test("a time, a Worker and other extra fields in the body are ignored", async ()
 });
 
 test.each(["999", "0", "-1", "abc", "1.0"])(
-  "the Product %s, which does not exist, has no history and takes no Receipts",
+  "the Product %s, which does not exist, has no history and takes no Receipts or Withdrawals",
   async (id) => {
     const administrator = await signInAsAdministrator();
     const product = await addProduct(administrator);
 
     const history = await administrator.get(`/products/${id}/movements`);
     const receipt = await administrator.post(`/products/${id}/receipts`).send({ quantity: 50 });
+    const withdrawal = await administrator
+      .post(`/products/${id}/withdrawals`)
+      .send({ quantity: 50 });
 
-    for (const response of [history, receipt]) {
+    for (const response of [history, receipt, withdrawal]) {
       expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: "Product not found" });
     }
@@ -192,6 +293,7 @@ test.each(["999", "0", "-1", "abc", "1.0"])(
 test.each([
   ["GET", "/products/1/movements", "get"],
   ["POST", "/products/1/receipts", "post"],
+  ["POST", "/products/1/withdrawals", "post"],
 ] as const)("%s %s without a Session returns 401", async (_name, path, method) => {
   const response = await request(createApp(db))[method](path);
 
