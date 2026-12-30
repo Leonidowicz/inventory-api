@@ -30,6 +30,12 @@ Write commit messages in English, in Conventional Commits format. Every commit f
 - **Markdown file**: number and name, taken from the filename, e.g. `feat: add user registration (01-register)`.
 - **GitHub Issues**: issue number, e.g. `feat: add user registration (#12)`. Use the bare number: keywords such as `Closes #12` can close the issue on push.
 
+### Finished features
+
+A feature is finished when its `.scratch/<feature>/spec.md` says `Status: done`. Set that status once all of the feature's tickets are done.
+
+Do not read the specs and tickets of finished features unless the user explicitly asks for it.
+
 ## Working with the user
 
 - Talk to the user in Ukrainian, in simple words. Code, project documents and commit messages stay in English.
