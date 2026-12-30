@@ -1,6 +1,6 @@
 # Inventory API
 
-Inventory management API for a small shop. So far Workers can sign in, see their own data and log out.
+Inventory management API for a small shop. So far Workers can sign in, see their own data and log out, and Administrators can add and list Workers.
 
 Stack: TypeScript, Express, Drizzle, SQLite.
 
@@ -32,12 +32,22 @@ Every endpoint except `GET /health` and `POST /login` requires a Session. Withou
 | `POST /login` | Sign in with `login` and `password` in a JSON body | `200`, your own data and the Session cookie; `400` when something is missing; `401` when the Login or password is wrong |
 | `POST /logout` | End your Session | `204`, and the Session cookie is cleared |
 | `GET /me` | Show who is signed in | `200` and your own data |
+| `GET /workers` | List all Workers. Administrators only | `200` and a list of Workers; `403` for a Storekeeper |
+| `POST /workers` | Add a Worker with `name`, `login`, `role` (`administrator` or `storekeeper`) and an initial `password` in a JSON body. Administrators only | `201` and the new Worker; `400` when the data is invalid; `403` for a Storekeeper; `409` when the Login is taken |
 
 Your own data looks like this:
 
 ```json
 { "id": 1, "name": "Olena Koval", "login": "olena", "role": "administrator" }
 ```
+
+For Administrators, a Worker also shows whether they are active:
+
+```json
+{ "id": 2, "name": "Taras Bondar", "login": "taras", "role": "storekeeper", "active": true }
+```
+
+A new Worker is active and can sign in straight away.
 
 The Session cookie works for seven days. Signing in again ends the previous Session, and logging out ends the current one immediately.
 

@@ -2,29 +2,33 @@ import { eq } from "drizzle-orm";
 import type { Database } from "./db/database.js";
 import { workers, type Worker } from "./db/schema.js";
 import { hashPassword } from "./passwords.js";
-import { UserError } from "./user-error.js";
+import { ConflictError, UserError } from "./user-error.js";
 
 export interface NewWorker {
   name: string;
   login: string;
-  role: Worker["role"];
+  role: string;
   password: string;
 }
 
-/** Adds an Active Worker. Throws a `UserError` if the data is invalid or the Login is taken. */
+/**
+ * Adds an Active Worker. Throws a `UserError` if the data is invalid, a `ConflictError` if the
+ * Login is taken.
+ */
 export async function createWorker(db: Database, input: NewWorker): Promise<Worker> {
   const name = parseName(input.name);
   const login = parseLogin(input.login);
+  const role = parseRole(input.role);
   const passwordHash = await hashPassword(parsePassword(input.password));
   // `returning` gives nothing back when the Login is taken, although its type does not say so.
   const worker: Worker | undefined = db
     .insert(workers)
-    .values({ name, login, role: input.role, passwordHash })
+    .values({ name, login, role, passwordHash })
     .onConflictDoNothing({ target: workers.login })
     .returning()
     .get();
   if (!worker) {
-    throw new UserError("This login is already taken");
+    throw new ConflictError("This login is already taken");
   }
   return worker;
 }
@@ -46,6 +50,14 @@ function parseLogin(value: string): string {
   return value.toLowerCase();
 }
 
+function parseRole(value: string): Worker["role"] {
+  const role = workers.role.enumValues.find((allowed) => allowed === value);
+  if (!role) {
+    throw new UserError("Role must be administrator or storekeeper");
+  }
+  return role;
+}
+
 /** Returns the password exactly as entered, including spaces. */
 function parsePassword(value: string): string {
   if (!hasLength(value, 6, 128)) {
@@ -64,7 +76,17 @@ export function findWorkerByLogin(db: Database, login: string): Worker | undefin
   return db.select().from(workers).where(eq(workers.login, login.toLowerCase())).get();
 }
 
+/** All Workers, in the order they were added. */
+export function listWorkers(db: Database): Worker[] {
+  return db.select().from(workers).orderBy(workers.id).all();
+}
+
 /** What Workers may see about themselves. */
 export function ownData({ id, name, login, role }: Worker) {
   return { id, name, login, role };
+}
+
+/** What Administrators may see about any Worker. */
+export function workerData(worker: Worker) {
+  return { ...ownData(worker), active: worker.active };
 }

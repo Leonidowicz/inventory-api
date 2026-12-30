@@ -24,6 +24,15 @@ export function signedInWorker(res: Response): Worker {
   return res.locals.worker;
 }
 
+/** Lets only Administrators through. Must come after `requireSession`. */
+export const requireAdministrator: RequestHandler = (_req, res, next) => {
+  if (signedInWorker(res).role !== "administrator") {
+    res.status(403).json({ error: "Only an Administrator can do this" });
+    return;
+  }
+  next();
+};
+
 export function setSessionCookie(res: Response, token: string, expires: Date): void {
   res.cookie(cookieName, token, { ...cookieProtection(), expires });
 }
