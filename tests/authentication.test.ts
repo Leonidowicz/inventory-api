@@ -46,6 +46,10 @@ function getMe(cookie: string) {
   return request(createApp(db)).get("/me").set("Cookie", cookie);
 }
 
+function logOut(cookie: string) {
+  return request(createApp(db)).post("/logout").set("Cookie", cookie);
+}
+
 test.each(["/me", "/no-such-address"])("GET %s without a Session returns 401", async (path) => {
   const response = await request(createApp(db)).get(path);
 
@@ -85,6 +89,62 @@ test("a new sign-in ends the previous Session", async () => {
 
   expect((await getMe(oldCookie)).status).toBe(401);
   expect((await getMe(newCookie)).status).toBe(200);
+});
+
+test("after logout the old cookie stops working, even for another logout", async () => {
+  await addOlena();
+  const cookie = cookieOf(await signIn());
+
+  expect((await logOut(cookie)).status).toBe(204);
+
+  expect((await getMe(cookie)).status).toBe(401);
+  expect((await logOut(cookie)).status).toBe(401);
+});
+
+test("logout clears the cookie", async () => {
+  await addOlena();
+  const signedIn = await signIn();
+
+  const loggedOut = await logOut(cookieOf(signedIn));
+
+  expect(cookieOf(loggedOut)).toBe("session=");
+  expect(setCookieOf(loggedOut)).toContain("Path=/");
+  expect(setCookieOf(loggedOut)).toContain("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+});
+
+test("logging out does not affect another Worker's Session", async () => {
+  await addOlena();
+  await createWorker(db, {
+    name: "Taras Bondar",
+    login: "taras",
+    role: "storekeeper",
+    password: "battery staple",
+  });
+  const olenaCookie = cookieOf(await signIn());
+  const tarasCookie = cookieOf(await signIn("taras", "battery staple"));
+
+  expect((await logOut(olenaCookie)).status).toBe(204);
+
+  const me = await getMe(tarasCookie);
+  expect(me.status).toBe(200);
+  expect(me.body.login).toBe("taras");
+});
+
+test("a Worker can sign in again after logout", async () => {
+  await addOlena();
+  await logOut(cookieOf(await signIn()));
+
+  const signedIn = await signIn();
+
+  expect(signedIn.status).toBe(200);
+  expect((await getMe(cookieOf(signedIn))).status).toBe(200);
+});
+
+test("POST /logout without a Session returns 401", async () => {
+  const response = await request(createApp(db)).post("/logout");
+
+  expect(response.status).toBe(401);
+  expect(response.body).toEqual({ error: "Sign in to continue" });
 });
 
 test("a failed sign-in gets one answer for any reason and keeps the existing Session", async () => {

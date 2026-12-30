@@ -17,6 +17,11 @@ export function startSession(db: Database, workerId: number) {
   return { token, expiresAt };
 }
 
+/** Ends the Worker's Session: its token stops working immediately. */
+export function endSession(db: Database, workerId: number): void {
+  db.delete(sessions).where(eq(sessions.workerId, workerId)).run();
+}
+
 /** Finds the Worker whose Session has this token, unless the Session has expired. */
 export function findSessionWorker(db: Database, token: string): Worker | undefined {
   return db

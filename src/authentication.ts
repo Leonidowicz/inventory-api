@@ -1,4 +1,4 @@
-import type { Request, RequestHandler, Response } from "express";
+import type { CookieOptions, Request, RequestHandler, Response } from "express";
 import type { Database } from "./db/database.js";
 import type { Worker } from "./db/schema.js";
 import { findSessionWorker } from "./sessions.js";
@@ -25,13 +25,20 @@ export function signedInWorker(res: Response): Worker {
 }
 
 export function setSessionCookie(res: Response, token: string, expires: Date): void {
-  res.cookie(cookieName, token, {
+  res.cookie(cookieName, token, { ...cookieProtection(), expires });
+}
+
+export function clearSessionCookie(res: Response): void {
+  res.clearCookie(cookieName, cookieProtection());
+}
+
+function cookieProtection(): CookieOptions {
+  return {
     httpOnly: true,
     sameSite: "strict",
     // Browsers send a Secure cookie only over HTTPS, which local development does not use.
     secure: process.env.NODE_ENV === "production",
-    expires,
-  });
+  };
 }
 
 function readSessionCookie(req: Request): string | undefined {

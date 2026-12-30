@@ -4,6 +4,7 @@ import type { Database } from "./db/database.js";
 import { handleError, handleUnknownAddress } from "./errors.js";
 import { healthRouter } from "./routes/health.js";
 import { loginRouter } from "./routes/login.js";
+import { logoutRouter } from "./routes/logout.js";
 import { meRouter } from "./routes/me.js";
 
 export function createApp(db: Database): Express {
@@ -12,6 +13,7 @@ export function createApp(db: Database): Express {
   app.use(loginRouter(db));
   // Everything below requires a Session. Only the public endpoints belong above.
   app.use(requireSession(db));
+  app.use(logoutRouter(db));
   app.use(meRouter());
   app.use(handleUnknownAddress);
   app.use(handleError);

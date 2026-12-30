@@ -1,6 +1,6 @@
 # Inventory API
 
-Inventory management API for a small shop. So far Workers can sign in and see their own data.
+Inventory management API for a small shop. So far Workers can sign in, see their own data and log out.
 
 Stack: TypeScript, Express, Drizzle, SQLite.
 
@@ -30,6 +30,7 @@ Every endpoint except `GET /health` and `POST /login` requires a Session. Withou
 | --- | --- | --- |
 | `GET /health` | Check that the API works | `200` and `{ "status": "ok" }`, or `503` and `{ "status": "error" }` when the database does not work; the details are in the server console |
 | `POST /login` | Sign in with `login` and `password` in a JSON body | `200`, your own data and the Session cookie; `400` when something is missing; `401` when the Login or password is wrong |
+| `POST /logout` | End your Session | `204`, and the Session cookie is cleared |
 | `GET /me` | Show who is signed in | `200` and your own data |
 
 Your own data looks like this:
@@ -38,7 +39,7 @@ Your own data looks like this:
 { "id": 1, "name": "Olena Koval", "login": "olena", "role": "administrator" }
 ```
 
-The Session cookie works for seven days. Signing in again ends the previous Session.
+The Session cookie works for seven days. Signing in again ends the previous Session, and logging out ends the current one immediately.
 
 Errors look like this: `{ "error": "Wrong login or password" }`.
 
