@@ -1,7 +1,13 @@
 import express, { Router, type RequestHandler } from "express";
-import { signedInWorker } from "../authentication.js";
+import { requireAdministrator, signedInWorker } from "../authentication.js";
 import type { Database } from "../db/database.js";
-import { listMovements, movementData, recordReceipt, recordWithdrawal } from "../movements.js";
+import {
+  listMovements,
+  movementData,
+  recordCorrection,
+  recordReceipt,
+  recordWithdrawal,
+} from "../movements.js";
 import { productNotFound } from "../products.js";
 import { parseId } from "./id.js";
 
@@ -15,22 +21,35 @@ export function movementsRouter(db: Database): Router {
 
   router.post("/products/:id/receipts", express.json(), recordWith(db, recordReceipt));
   router.post("/products/:id/withdrawals", express.json(), recordWith(db, recordWithdrawal));
+  // The Administrator check comes before the request body is read.
+  router.post(
+    "/products/:id/corrections",
+    requireAdministrator,
+    express.json(),
+    recordWith(
+      db,
+      recordCorrection,
+      "Send quantity as a number and comment as text in a JSON body",
+    ),
+  );
 
   return router;
 }
 
-/** Handles a request to record a Movement, which `record` saves. */
+/**
+ * Handles a request to record a Movement, which `record` saves. `wrongTypesMessage` is the answer
+ * when the quantity is missing or the quantity or the comment has a wrong type.
+ */
 function recordWith(
   db: Database,
   record: typeof recordReceipt,
+  wrongTypesMessage = "Send quantity as a number and, if there is one, comment as text in a JSON body",
 ): RequestHandler<{ id: string }> {
   return (req, res) => {
     // Without a JSON body, `req.body` is undefined.
     const { quantity, comment } = req.body ?? {};
     if (typeof quantity !== "number" || (comment != null && typeof comment !== "string")) {
-      res.status(400).json({
-        error: "Send quantity as a number and, if there is one, comment as text in a JSON body",
-      });
+      res.status(400).json({ error: wrongTypesMessage });
       return;
     }
     const productId = parseId(req.params.id, productNotFound);

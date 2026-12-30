@@ -43,6 +43,22 @@ export function recordWithdrawal(
 }
 
 /**
+ * Records a change that makes up for a mistake or a mismatch; `quantity` is negative to lower Stock.
+ * Throws a `UserError` if the data is invalid, a `NotFoundError` if there is no such Product, a
+ * `ConflictError` if there is not enough Stock.
+ */
+export function recordCorrection(
+  db: Database,
+  productId: number,
+  worker: Worker,
+  input: NewMovement,
+): MovementWithDetails {
+  const quantity = parseCorrectionQuantity(input.quantity);
+  const comment = parseCorrectionComment(input.comment);
+  return saveMovement(db, productId, worker, { type: "correction", quantity, comment });
+}
+
+/**
  * Here `quantity` is what the Movement adds to Stock, so it is negative when Stock goes down.
  * Throws a `NotFoundError` if there is no such Product, a `ConflictError` if Stock would become
  * negative.
@@ -95,6 +111,13 @@ function parseQuantity(value: number): number {
   return value;
 }
 
+function parseCorrectionQuantity(value: number): number {
+  if (!Number.isInteger(value) || value === 0 || Math.abs(value) > 1_000_000) {
+    throw new UserError("Quantity must be a whole number from -1000000 to 1000000, except 0");
+  }
+  return value;
+}
+
 /** The comment without spaces around it, or `null` if nothing is left. */
 function parseComment(value: string | null | undefined): string | null {
   const comment = value?.trim() ?? "";
@@ -102,6 +125,15 @@ function parseComment(value: string | null | undefined): string | null {
     throw new UserError("Comment must be at most 500 characters long");
   }
   return comment || null;
+}
+
+/** The comment without spaces around it. A Correction must always have one. */
+function parseCorrectionComment(value: string | null | undefined): string {
+  const comment = value?.trim() ?? "";
+  if (!hasLength(comment, 1, 500)) {
+    throw new UserError("Comment must be 1 to 500 characters long");
+  }
+  return comment;
 }
 
 /** What Workers may see about a Movement. */

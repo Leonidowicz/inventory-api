@@ -102,6 +102,35 @@ test.each([
   expect((await administrator.get(product)).body.stock).toBe(stock);
 });
 
+test("a Correction that lowers Stock to exactly 0 is recorded", async () => {
+  const administrator = await signInAsAdministrator();
+  const product = await addProduct(administrator);
+  await administrator.post(`${product}/receipts`).send({ quantity: 35 });
+
+  const response = await administrator
+    .post(`${product}/corrections`)
+    .send({ quantity: -35, comment: "Nothing on the shelf" });
+
+  expect(response.status).toBe(201);
+  expect(response.body).toMatchObject({ quantity: -35, stockAfter: 0 });
+  expect((await administrator.get(product)).body.stock).toBe(0);
+});
+
+test("a Correction that would make Stock negative returns 409 and records nothing", async () => {
+  const administrator = await signInAsAdministrator();
+  const product = await addProduct(administrator);
+  const receipt = await administrator.post(`${product}/receipts`).send({ quantity: 35 });
+
+  const response = await administrator
+    .post(`${product}/corrections`)
+    .send({ quantity: -36, comment: "Too much" });
+
+  expect(response.status).toBe(409);
+  expect(response.body).toEqual({ error: "Not enough stock: 35 available" });
+  expect((await administrator.get(`${product}/movements`)).body).toEqual([receipt.body]);
+  expect((await administrator.get(product)).body.stock).toBe(35);
+});
+
 test("of several Withdrawals sent at once, only those the Stock is enough for succeed", async () => {
   const administrator = await signInAsAdministrator();
   const product = await addProduct(administrator);
@@ -122,6 +151,38 @@ test("of several Withdrawals sent at once, only those the Stock is enough for su
   }
   expect((await administrator.get(product)).body.stock).toBe(10);
   expect((await administrator.get(`${product}/movements`)).body).toHaveLength(3);
+});
+
+test("recorded Corrections are returned with their sign, change Stock and appear in the history", async () => {
+  const administrator = await signInAsAdministrator();
+  const product = await addProduct(administrator);
+  const receipt = await administrator.post(`${product}/receipts`).send({ quantity: 40 });
+
+  const lowering = await administrator
+    .post(`${product}/corrections`)
+    .send({ quantity: -5, comment: "Counted 35 on the shelf" });
+  const raising = await administrator
+    .post(`${product}/corrections`)
+    .send({ quantity: 3, comment: "Found 3 more" });
+
+  expect(lowering.status).toBe(201);
+  expect(lowering.body).toEqual({
+    id: expect.any(Number),
+    type: "correction",
+    quantity: -5,
+    comment: "Counted 35 on the shelf",
+    recordedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
+    recordedBy: { id: (await administrator.get("/me")).body.id, name: "Olena Koval" },
+    stockAfter: 35,
+  });
+  expect(raising.status).toBe(201);
+  expect(raising.body).toMatchObject({ type: "correction", quantity: 3, stockAfter: 38 });
+  expect((await administrator.get(`${product}/movements`)).body).toEqual([
+    raising.body,
+    lowering.body,
+    receipt.body,
+  ]);
+  expect((await administrator.get(product)).body.stock).toBe(38);
 });
 
 test("the history has only the Movements of that Product, newest first, and Stock is their sum", async () => {
@@ -244,6 +305,75 @@ describe.each([
   });
 });
 
+describe("the data of a Correction", () => {
+  const correctionWrongTypes = "Send quantity as a number and comment as text in a JSON body";
+  const correctionQuantityRule = "Quantity must be a whole number from -1000000 to 1000000, except 0";
+  const correctionCommentRule = "Comment must be 1 to 500 characters long";
+  const comment = "Counted again";
+
+  test.each([
+    ["no body", undefined, correctionWrongTypes],
+    ["no quantity", { comment }, correctionWrongTypes],
+    ["a quantity sent as text", { quantity: "5", comment }, correctionWrongTypes],
+    ["a comment that is not text", { quantity: 5, comment: 5 }, correctionWrongTypes],
+    ["a zero quantity", { quantity: 0, comment }, correctionQuantityRule],
+    ["a fractional quantity", { quantity: -1.5, comment }, correctionQuantityRule],
+    ["a quantity of 1,000,001", { quantity: 1_000_001, comment }, correctionQuantityRule],
+    ["a quantity of -1,000,001", { quantity: -1_000_001, comment }, correctionQuantityRule],
+    ["no comment", { quantity: 5 }, correctionCommentRule],
+    ["a comment of null", { quantity: 5, comment: null }, correctionCommentRule],
+    ["an empty comment", { quantity: 5, comment: "" }, correctionCommentRule],
+    ["a comment of only spaces", { quantity: 5, comment: "   " }, correctionCommentRule],
+    ["a comment of 501 characters", { quantity: 5, comment: "c".repeat(501) }, correctionCommentRule],
+  ])("%s returns 400 and records nothing", async (_case, body, explanation) => {
+    const administrator = await signInAsAdministrator();
+    const product = await addProduct(administrator);
+    // Enough Stock for every quantity above, so that none is refused for lack of it.
+    const first = await administrator.post(`${product}/receipts`).send({ quantity: 1_000_000 });
+    const second = await administrator.post(`${product}/receipts`).send({ quantity: 1 });
+
+    const response = await administrator.post(`${product}/corrections`).send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: explanation });
+    expect((await administrator.get(`${product}/movements`)).body).toEqual([
+      second.body,
+      first.body,
+    ]);
+    expect((await administrator.get(product)).body.stock).toBe(1_000_001);
+  });
+
+  test.each([
+    [-1_000_000, 0],
+    [-1, 999_999],
+    [1, 1_000_001],
+    [1_000_000, 2_000_000],
+  ])("the quantity %i is recorded", async (quantity, stockAfter) => {
+    const administrator = await signInAsAdministrator();
+    const product = await addProduct(administrator);
+    await administrator.post(`${product}/receipts`).send({ quantity: 1_000_000 });
+
+    const response = await administrator
+      .post(`${product}/corrections`)
+      .send({ quantity, comment });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({ quantity, stockAfter });
+  });
+
+  test("a comment of 500 characters is saved without the spaces around it", async () => {
+    const administrator = await signInAsAdministrator();
+    const product = await addProduct(administrator);
+
+    const response = await administrator
+      .post(`${product}/corrections`)
+      .send({ quantity: 5, comment: ` ${"c".repeat(500)} ` });
+
+    expect(response.status).toBe(201);
+    expect(response.body.comment).toBe("c".repeat(500));
+  });
+});
+
 test("a time, a Worker and other extra fields in the body are ignored", async () => {
   const administrator = await signInAsAdministrator();
   const product = await addProduct(administrator);
@@ -270,8 +400,35 @@ test("a time, a Worker and other extra fields in the body are ignored", async ()
   expect(Date.parse(response.body.recordedAt)).toBeGreaterThanOrEqual(before);
 });
 
+test("a Storekeeper cannot record Corrections, whatever they send", async () => {
+  const administrator = await signInAsAdministrator();
+  const product = await addProduct(administrator);
+  const receipt = await administrator.post(`${product}/receipts`).send({ quantity: 40 });
+  const storekeeper = await signInAsStorekeeper();
+
+  const responses = [
+    await storekeeper
+      .post(`${product}/corrections`)
+      .send({ quantity: -5, comment: "Counted 35 on the shelf" }),
+    await storekeeper
+      .post(`${product}/corrections`)
+      .set("Content-Type", "application/json")
+      .send("{ not JSON"),
+    await storekeeper
+      .post("/products/999/corrections")
+      .send({ quantity: -5, comment: "Counted 35 on the shelf" }),
+  ];
+
+  for (const response of responses) {
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ error: "Only an Administrator can do this" });
+  }
+  expect((await administrator.get(`${product}/movements`)).body).toEqual([receipt.body]);
+  expect((await administrator.get(product)).body.stock).toBe(40);
+});
+
 test.each(["999", "0", "-1", "abc", "1.0"])(
-  "the Product %s, which does not exist, has no history and takes no Receipts or Withdrawals",
+  "the Product %s, which does not exist, has no history and takes no Movements",
   async (id) => {
     const administrator = await signInAsAdministrator();
     const product = await addProduct(administrator);
@@ -281,8 +438,11 @@ test.each(["999", "0", "-1", "abc", "1.0"])(
     const withdrawal = await administrator
       .post(`/products/${id}/withdrawals`)
       .send({ quantity: 50 });
+    const correction = await administrator
+      .post(`/products/${id}/corrections`)
+      .send({ quantity: 50, comment: "Counted again" });
 
-    for (const response of [history, receipt, withdrawal]) {
+    for (const response of [history, receipt, withdrawal, correction]) {
       expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: "Product not found" });
     }
@@ -294,6 +454,7 @@ test.each([
   ["GET", "/products/1/movements", "get"],
   ["POST", "/products/1/receipts", "post"],
   ["POST", "/products/1/withdrawals", "post"],
+  ["POST", "/products/1/corrections", "post"],
 ] as const)("%s %s without a Session returns 401", async (_name, path, method) => {
   const response = await request(createApp(db))[method](path);
 
