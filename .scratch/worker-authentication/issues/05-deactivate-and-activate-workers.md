@@ -28,4 +28,5 @@ An Administrator withdraws a Worker's access, for example when they leave the jo
 - [ ] Deactivation, the deletion of the Session and the check for the last active Administrator are one operation.
 - [ ] A sign-in that overlaps with deactivation leaves no valid Session behind.
 - [ ] The behaviour is covered through the HTTP seam.
+- [ ] A test checks that `GET /workers` returns `active: false` for a Deactivated Worker (agreed in the review of 03).
 - [ ] The README lists both endpoints and who may use them.
