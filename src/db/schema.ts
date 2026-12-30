@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const workers = sqliteTable("workers", {
   id: integer().primaryKey(),
@@ -31,3 +31,25 @@ export const products = sqliteTable("products", {
 });
 
 export type Product = typeof products.$inferSelect;
+
+export const movements = sqliteTable(
+  "movements",
+  {
+    // Movements are never deleted, so a higher id always means a Movement saved later.
+    id: integer().primaryKey(),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id),
+    workerId: integer("worker_id")
+      .notNull()
+      .references(() => workers.id),
+    type: text({ enum: ["receipt", "withdrawal", "correction"] }).notNull(),
+    /** What the Movement adds to Stock, so it is negative when Stock goes down. */
+    quantity: integer().notNull(),
+    comment: text(),
+    recordedAt: integer("recorded_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("movements_product_id_index").on(table.productId)],
+);
+
+export type Movement = typeof movements.$inferSelect;

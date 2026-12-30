@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
-import type { Database } from "./db/database.js";
-import { products, type Product } from "./db/schema.js";
+import { eq, getTableColumns, sql } from "drizzle-orm";
+import type { Database, DatabaseOrTransaction } from "./db/database.js";
+import { movements, products, type Product } from "./db/schema.js";
 import { parseName } from "./text-rules.js";
 import { ConflictError, NotFoundError, UserError } from "./user-error.js";
 
@@ -10,11 +10,13 @@ export interface NewProduct {
   unit: string;
 }
 
+export type ProductWithStock = Product & { stock: number };
+
 /**
  * Adds a Product. Throws a `UserError` if the data is invalid, a `ConflictError` if the SKU is
  * taken.
  */
-export function createProduct(db: Database, input: NewProduct): Product {
+export function createProduct(db: Database, input: NewProduct): ProductWithStock {
   const name = parseName(input.name);
   const sku = parseSku(input.sku);
   const unit = parseUnit(input.unit);
@@ -28,21 +30,33 @@ export function createProduct(db: Database, input: NewProduct): Product {
   if (!product) {
     throw new ConflictError("This SKU is already taken");
   }
-  return product;
+  return { ...product, stock: 0 };
 }
 
 /** All Products, ordered by SKU. */
-export function listProducts(db: Database): Product[] {
-  return db.select().from(products).orderBy(products.sku).all();
+export function listProducts(db: Database): ProductWithStock[] {
+  return selectWithStock(db).orderBy(products.sku).all();
 }
 
 /** Throws a `NotFoundError` if there is no such Product. */
-export function getProduct(db: Database, productId: number): Product {
-  const product = db.select().from(products).where(eq(products.id, productId)).get();
+export function getProduct(db: DatabaseOrTransaction, productId: number): ProductWithStock {
+  const product = selectWithStock(db).where(eq(products.id, productId)).get();
   if (!product) {
     throw productNotFound();
   }
   return product;
+}
+
+/** Products with their Stock, which is calculated from their Movements. */
+function selectWithStock(db: DatabaseOrTransaction) {
+  return db
+    .select({
+      ...getTableColumns(products),
+      stock: sql<number>`coalesce(sum(${movements.quantity}), 0)`,
+    })
+    .from(products)
+    .leftJoin(movements, eq(movements.productId, products.id))
+    .groupBy(products.id);
 }
 
 /** The error for a request that refers to a Product that does not exist. */
@@ -68,7 +82,6 @@ function parseUnit(value: string): Product["unit"] {
 }
 
 /** What Workers may see about a Product. */
-export function productData({ id, name, sku, unit }: Product) {
-  // There are no Movements yet, so nothing can be in Stock.
-  return { id, name, sku, unit, stock: 0 };
+export function productData({ id, name, sku, unit, stock }: ProductWithStock) {
+  return { id, name, sku, unit, stock };
 }

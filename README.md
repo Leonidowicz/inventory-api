@@ -1,6 +1,6 @@
 # Inventory API
 
-Inventory management API for a small shop. So far Workers can sign in, see their own data, see Products and log out, and Administrators can also add Products, add and list Workers, set their passwords, and deactivate or activate them.
+Inventory management API for a small shop. So far Workers can sign in, see their own data, see Products with their Stock and history, record Receipts and log out, and Administrators can also add Products, add and list Workers, set their passwords, and deactivate or activate them.
 
 Stack: TypeScript, Express, Drizzle, SQLite.
 
@@ -40,6 +40,8 @@ Every endpoint except `GET /health` and `POST /login` requires a Session. Withou
 | `GET /products` | List all Products, ordered by SKU | `200` and a list of Products |
 | `GET /products/:id` | Show one Product | `200` and the Product; `404` when there is no such Product |
 | `POST /products` | Add a Product with `name`, `sku` and `unit` (`piece`, `kilogram`, `litre` or `metre`) in a JSON body. Administrators only | `201` and the new Product; `400` when the data is invalid; `403` for a Storekeeper; `409` when the SKU is taken |
+| `GET /products/:id/movements` | Show the history of a Product: all its Movements, newest first | `200` and a list of Movements; `404` when there is no such Product |
+| `POST /products/:id/receipts` | Record a Receipt with `quantity` (a whole number from 1 to 1,000,000) and an optional `comment` (at most 500 characters) in a JSON body | `201` and the new Movement; `400` when the data is invalid; `404` when there is no such Product |
 
 Your own data looks like this:
 
@@ -58,10 +60,26 @@ A new Worker is active and can sign in straight away.
 A Product looks like this:
 
 ```json
-{ "id": 1, "name": "Nails 50 mm", "sku": "NAIL-50", "unit": "kilogram", "stock": 0 }
+{ "id": 1, "name": "Nails 50 mm", "sku": "NAIL-50", "unit": "kilogram", "stock": 50 }
 ```
 
-The SKU is always returned in uppercase, and its letter case does not matter when checking whether it is taken. Different Products may have the same Name. Stock is always 0 for now, because Movements cannot be recorded yet.
+The SKU is always returned in uppercase, and its letter case does not matter when checking whether it is taken. Different Products may have the same Name. Stock is calculated from the Product's Movements, so a new Product has zero Stock.
+
+A Movement looks like this:
+
+```json
+{
+  "id": 1,
+  "type": "receipt",
+  "quantity": 50,
+  "comment": "First delivery",
+  "recordedAt": "2026-12-30T09:15:00.000Z",
+  "recordedBy": { "id": 2, "name": "Taras Bondar" },
+  "stockAfter": 50
+}
+```
+
+`stockAfter` is the Stock right after that Movement. Without a comment, `comment` is `null`. The server sets the time and the Worker itself and ignores them in the body. A Movement cannot be changed or deleted, and it keeps showing its Worker even after they are deactivated.
 
 The Session cookie works for seven days. Signing in again ends the previous Session, and logging out, getting a new password or being deactivated ends the current one immediately.
 
