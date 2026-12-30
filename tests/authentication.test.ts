@@ -132,7 +132,8 @@ test("logging out does not affect another Worker's Session", async () => {
 
 test("a Worker can sign in again after logout", async () => {
   await addOlena();
-  await logOut(cookieOf(await signIn()));
+  const loggedOut = await logOut(cookieOf(await signIn()));
+  expect(loggedOut.status).toBe(204);
 
   const signedIn = await signIn();
 
