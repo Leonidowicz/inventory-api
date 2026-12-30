@@ -29,3 +29,8 @@ Write commit messages in English, in Conventional Commits format. Every commit f
 
 - **Markdown file**: number and name, taken from the filename, e.g. `feat: add user registration (01-register)`.
 - **GitHub Issues**: issue number, e.g. `feat: add user registration (#12)`. Use the bare number: keywords such as `Closes #12` can close the issue on push.
+
+## Working with the user
+
+- Talk to the user in Ukrainian, in simple words. Code, project documents and commit messages stay in English.
+- Do not fix `code-review` findings on your own. First show them to the user, with advice on what to fix and what to leave, and wait for their decision.
