@@ -6,6 +6,7 @@ import { healthRouter } from "./routes/health.js";
 import { loginRouter } from "./routes/login.js";
 import { logoutRouter } from "./routes/logout.js";
 import { meRouter } from "./routes/me.js";
+import { productsRouter } from "./routes/products.js";
 import { workersRouter } from "./routes/workers.js";
 
 export function createApp(db: Database): Express {
@@ -17,6 +18,7 @@ export function createApp(db: Database): Express {
   app.use(logoutRouter(db));
   app.use(meRouter());
   app.use(workersRouter(db));
+  app.use(productsRouter(db));
   app.use(handleUnknownAddress);
   app.use(handleError);
   return app;

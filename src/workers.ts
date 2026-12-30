@@ -3,6 +3,7 @@ import type { Database, DatabaseOrTransaction } from "./db/database.js";
 import { workers, type Worker } from "./db/schema.js";
 import { hashPassword } from "./passwords.js";
 import { endSession } from "./sessions.js";
+import { hasLength, parseName } from "./text-rules.js";
 import { ConflictError, NotFoundError, UserError } from "./user-error.js";
 
 export interface NewWorker {
@@ -107,14 +108,6 @@ export function workerNotFound(): NotFoundError {
   return new NotFoundError("Worker not found");
 }
 
-function parseName(value: string): string {
-  const name = value.trim();
-  if (!hasLength(name, 1, 100)) {
-    throw new UserError("Name must be 1 to 100 characters long");
-  }
-  return name;
-}
-
 function parseLogin(value: string): string {
   if (!/^[A-Za-z0-9._-]{3,32}$/.test(value)) {
     throw new UserError(
@@ -138,11 +131,6 @@ function parsePassword(value: string): string {
     throw new UserError("Password must be 6 to 128 characters long");
   }
   return value;
-}
-
-function hasLength(value: string, min: number, max: number): boolean {
-  const length = [...value].length; // Unlike `value.length`, counts an emoji as one.
-  return length >= min && length <= max;
 }
 
 /** Finds a Worker by Login in any letter case. */

@@ -20,3 +20,14 @@ export const sessions = sqliteTable("sessions", {
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+export const products = sqliteTable("products", {
+  // Auto-increment stops SQLite from giving the id of a deleted Product to a new one.
+  id: integer().primaryKey({ autoIncrement: true }),
+  name: text().notNull(),
+  /** Always in uppercase. */
+  sku: text().notNull().unique(),
+  unit: text({ enum: ["piece", "kilogram", "litre", "metre"] }).notNull(),
+});
+
+export type Product = typeof products.$inferSelect;

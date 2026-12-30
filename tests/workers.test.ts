@@ -1,8 +1,8 @@
 import request from "supertest";
 import { expect, test } from "vitest";
 import { createApp } from "../src/app.js";
-import { createWorker } from "../src/workers.js";
 import { db } from "./migrated-database.js";
+import { signIn, signInAsAdministrator } from "./signed-in-clients.js";
 
 const taras = {
   name: "Taras Bondar",
@@ -10,21 +10,6 @@ const taras = {
   role: "storekeeper",
   password: "battery staple",
 };
-
-/** Signs in and returns a client that sends the Session cookie with every request. */
-async function signIn(login: string, password: string) {
-  const client = request.agent(createApp(db));
-  const response = await client.post("/login").send({ login, password });
-  expect(response.status).toBe(200);
-  return client;
-}
-
-/** Adds Olena as an Administrator and signs her in. */
-async function signInAsAdministrator() {
-  const password = "correct horse";
-  await createWorker(db, { name: "Olena Koval", login: "olena", role: "administrator", password });
-  return signIn("olena", password);
-}
 
 test.each(["storekeeper", "administrator"])("an Administrator adds an active %s", async (role) => {
   const administrator = await signInAsAdministrator();

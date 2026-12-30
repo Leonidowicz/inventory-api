@@ -1,6 +1,6 @@
 # Inventory API
 
-Inventory management API for a small shop. So far Workers can sign in, see their own data and log out, and Administrators can add and list Workers, set their passwords, and deactivate or activate them.
+Inventory management API for a small shop. So far Workers can sign in, see their own data, see Products and log out, and Administrators can also add Products, add and list Workers, set their passwords, and deactivate or activate them.
 
 Stack: TypeScript, Express, Drizzle, SQLite.
 
@@ -37,6 +37,9 @@ Every endpoint except `GET /health` and `POST /login` requires a Session. Withou
 | `PUT /workers/:id/password` | Set a new `password` in a JSON body for any Worker, including yourself. Administrators only | `204`, and the Worker's Session ends; `400` when the password is missing or invalid; `403` for a Storekeeper; `404` when there is no such Worker |
 | `POST /workers/:id/deactivate` | Withdraw the access of any Worker, including yourself; their record and Login are kept. Administrators only | `204`, and the Worker's Session ends; `403` for a Storekeeper; `404` when there is no such Worker; `409` for the last active Administrator |
 | `POST /workers/:id/activate` | Let a Deactivated Worker sign in again with their existing password. Administrators only | `204`; `403` for a Storekeeper; `404` when there is no such Worker |
+| `GET /products` | List all Products, ordered by SKU | `200` and a list of Products |
+| `GET /products/:id` | Show one Product | `200` and the Product; `404` when there is no such Product |
+| `POST /products` | Add a Product with `name`, `sku` and `unit` (`piece`, `kilogram`, `litre` or `metre`) in a JSON body. Administrators only | `201` and the new Product; `400` when the data is invalid; `403` for a Storekeeper; `409` when the SKU is taken |
 
 Your own data looks like this:
 
@@ -51,6 +54,14 @@ For Administrators, a Worker also shows whether they are active:
 ```
 
 A new Worker is active and can sign in straight away.
+
+A Product looks like this:
+
+```json
+{ "id": 1, "name": "Nails 50 mm", "sku": "NAIL-50", "unit": "kilogram", "stock": 0 }
+```
+
+The SKU is always returned in uppercase, and its letter case does not matter when checking whether it is taken. Different Products may have the same Name. Stock is always 0 for now, because Movements cannot be recorded yet.
 
 The Session cookie works for seven days. Signing in again ends the previous Session, and logging out, getting a new password or being deactivated ends the current one immediately.
 
