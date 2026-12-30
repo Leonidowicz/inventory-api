@@ -25,4 +25,5 @@ An Administrator sets a new password for any Worker, including themselves, for e
 - [ ] The password change and the deletion of the Session are one operation. Other Workers' Sessions are not affected.
 - [ ] A sign-in with the old password that overlaps with the change leaves no valid Session behind.
 - [ ] The behaviour is covered through the HTTP seam.
+- [ ] The database setup repeated in `tests/authentication.test.ts` and `tests/workers.test.ts` is moved to a shared test file (agreed in the review of 03).
 - [ ] The README lists the endpoint and who may use it.
