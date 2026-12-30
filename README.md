@@ -1,6 +1,6 @@
 # Inventory API
 
-Inventory management API for a small shop. So far Workers can sign in, see their own data and log out, and Administrators can add and list Workers.
+Inventory management API for a small shop. So far Workers can sign in, see their own data and log out, and Administrators can add and list Workers and set their passwords.
 
 Stack: TypeScript, Express, Drizzle, SQLite.
 
@@ -34,6 +34,7 @@ Every endpoint except `GET /health` and `POST /login` requires a Session. Withou
 | `GET /me` | Show who is signed in | `200` and your own data |
 | `GET /workers` | List all Workers. Administrators only | `200` and a list of Workers; `403` for a Storekeeper |
 | `POST /workers` | Add a Worker with `name`, `login`, `role` (`administrator` or `storekeeper`) and an initial `password` in a JSON body. Administrators only | `201` and the new Worker; `400` when the data is invalid; `403` for a Storekeeper; `409` when the Login is taken |
+| `PUT /workers/:id/password` | Set a new `password` in a JSON body for any Worker, including yourself. Administrators only | `204`, and the Worker's Session ends; `400` when the password is missing or invalid; `403` for a Storekeeper; `404` when there is no such Worker |
 
 Your own data looks like this:
 
@@ -49,7 +50,7 @@ For Administrators, a Worker also shows whether they are active:
 
 A new Worker is active and can sign in straight away.
 
-The Session cookie works for seven days. Signing in again ends the previous Session, and logging out ends the current one immediately.
+The Session cookie works for seven days. Signing in again ends the previous Session, and logging out or getting a new password ends the current one immediately.
 
 Errors look like this: `{ "error": "Wrong login or password" }`.
 

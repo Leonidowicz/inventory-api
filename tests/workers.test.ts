@@ -1,20 +1,8 @@
 import request from "supertest";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { createApp } from "../src/app.js";
-import { openDatabase, type Database } from "../src/db/database.js";
-import { applyMigrations } from "../src/db/migrations.js";
 import { createWorker } from "../src/workers.js";
-
-let db: Database;
-
-beforeEach(() => {
-  db = openDatabase(":memory:");
-  applyMigrations(db);
-});
-
-afterEach(() => {
-  db.$client.close();
-});
+import { db } from "./migrated-database.js";
 
 const taras = {
   name: "Taras Bondar",
@@ -161,4 +149,130 @@ test("two Workers may have the same Name", async () => {
 
   expect(response.status).toBe(201);
   expect(response.body).toMatchObject({ name: "Taras Bondar", login: "taras2" });
+});
+
+const newPassword = "staple battery";
+
+/** Signs in as Olena, an Administrator, who adds Taras, a Storekeeper. */
+async function addTaras() {
+  const administrator = await signInAsAdministrator();
+  const added = await administrator.post("/workers").send(taras);
+  expect(added.status).toBe(201);
+  return { administrator, passwordPath: `/workers/${added.body.id}/password` };
+}
+
+/** Tries to sign in, whether or not the password is right. */
+function trySignIn(login: string, password: string) {
+  return request(createApp(db)).post("/login").send({ login, password });
+}
+
+test("a new password ends the Worker's Session and replaces the old password", async () => {
+  const { administrator, passwordPath } = await addTaras();
+  const worker = await signIn("taras", taras.password);
+
+  const response = await administrator.put(passwordPath).send({ password: newPassword });
+
+  expect(response.status).toBe(204);
+  expect((await worker.get("/me")).status).toBe(401);
+  expect((await trySignIn("taras", taras.password)).status).toBe(401);
+  expect((await trySignIn("taras", newPassword)).status).toBe(200);
+  // The Administrator's own Session is not affected.
+  expect((await administrator.get("/me")).status).toBe(200);
+});
+
+test("an Administrator sets their own password, which ends their own Session", async () => {
+  const administrator = await signInAsAdministrator();
+  const { id } = (await administrator.get("/me")).body;
+
+  const response = await administrator
+    .put(`/workers/${id}/password`)
+    .send({ password: newPassword });
+
+  expect(response.status).toBe(204);
+  expect((await administrator.get("/me")).status).toBe(401);
+  expect((await trySignIn("olena", newPassword)).status).toBe(200);
+});
+
+const passwordNotText = "Send password as text in a JSON body";
+
+test.each([
+  ["no body", undefined, passwordNotText],
+  ["no password", {}, passwordNotText],
+  ["a password that is not text", { password: 123456 }, passwordNotText],
+  ["a password of 5 characters", { password: "12345" }, passwordRule],
+  ["a password of 129 characters", { password: "p".repeat(129) }, passwordRule],
+])("setting a password with %s returns 400 and changes nothing", async (_case, body, explanation) => {
+  const { administrator, passwordPath } = await addTaras();
+  const worker = await signIn("taras", taras.password);
+
+  const response = await administrator.put(passwordPath).send(body);
+
+  expect(response.status).toBe(400);
+  expect(response.body).toEqual({ error: explanation });
+  expect((await worker.get("/me")).status).toBe(200);
+  expect((await trySignIn("taras", taras.password)).status).toBe(200);
+});
+
+test.each(["999", "0", "-1", "abc", "1.0", "0x1"])(
+  "setting a password for the Worker %s, who does not exist, returns 404",
+  async (id) => {
+    const administrator = await signInAsAdministrator();
+
+    const response = await administrator
+      .put(`/workers/${id}/password`)
+      .send({ password: newPassword });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: "Worker not found" });
+    expect((await administrator.get("/me")).status).toBe(200);
+  },
+);
+
+test("a Storekeeper cannot set a password, not even their own", async () => {
+  const { administrator, passwordPath } = await addTaras();
+  const { id: administratorId } = (await administrator.get("/me")).body;
+  const storekeeper = await signIn("taras", taras.password);
+
+  for (const path of [passwordPath, `/workers/${administratorId}/password`]) {
+    const response = await storekeeper.put(path).send({ password: newPassword });
+
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ error: "Only an Administrator can do this" });
+  }
+  expect((await storekeeper.get("/me")).status).toBe(200);
+  expect((await trySignIn("taras", taras.password)).status).toBe(200);
+});
+
+test("setting a password without a Session returns 401 and changes nothing", async () => {
+  const { passwordPath } = await addTaras();
+
+  const response = await request(createApp(db)).put(passwordPath).send({ password: newPassword });
+
+  expect(response.status).toBe(401);
+  expect(response.body).toEqual({ error: "Sign in to continue" });
+  expect((await trySignIn("taras", taras.password)).status).toBe(200);
+});
+
+test("a sign-in with the old password during the change leaves no valid Session", async () => {
+  const { administrator, passwordPath } = await addTaras();
+
+  // By default Node hashes four passwords at a time, so with this many sign-ins some are very likely
+  // to read the old password before the change and finish checking it after.
+  const [changed, ...signIns] = await Promise.all([
+    administrator.put(passwordPath).send({ password: newPassword }),
+    ...Array.from({ length: 12 }, () => trySignIn("taras", taras.password)),
+  ]);
+
+  expect(changed.status).toBe(204);
+  for (const response of signIns) {
+    const cookie = response.get("Set-Cookie")?.[0].split(";")[0] ?? "";
+    expect((await request(createApp(db)).get("/me").set("Cookie", cookie)).status).toBe(401);
+  }
+  const lateSignIns = signIns.filter(({ status }) => status === 401);
+  expect(lateSignIns).not.toHaveLength(0);
+  for (const response of lateSignIns) {
+    expect(response.body).toEqual({ error: "Wrong login or password" });
+    expect(response.get("Set-Cookie")).toBeUndefined();
+  }
+  expect((await trySignIn("taras", newPassword)).status).toBe(200);
 });

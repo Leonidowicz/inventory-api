@@ -1,6 +1,6 @@
 import { STATUS_CODES } from "node:http";
 import type { ErrorRequestHandler, RequestHandler } from "express";
-import { ConflictError, UserError } from "./user-error.js";
+import { ConflictError, NotFoundError, UserError } from "./user-error.js";
 
 export const handleUnknownAddress: RequestHandler = (_req, res) => {
   res.status(404).json({ error: "Address not found" });
@@ -13,7 +13,7 @@ export const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     return;
   }
   if (error instanceof UserError) {
-    res.status(error instanceof ConflictError ? 409 : 400).json({ error: error.message });
+    res.status(userErrorStatus(error)).json({ error: error.message });
     return;
   }
   // Express and its body parser set `status` when the request itself is at fault.
@@ -30,3 +30,13 @@ export const handleError: ErrorRequestHandler = (error, _req, res, next) => {
       : (STATUS_CODES[status] ?? "Bad Request");
   res.status(status).json({ error: explanation });
 };
+
+function userErrorStatus(error: UserError): number {
+  if (error instanceof ConflictError) {
+    return 409;
+  }
+  if (error instanceof NotFoundError) {
+    return 404;
+  }
+  return 400;
+}

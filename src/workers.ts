@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import type { Database } from "./db/database.js";
 import { workers, type Worker } from "./db/schema.js";
 import { hashPassword } from "./passwords.js";
-import { ConflictError, UserError } from "./user-error.js";
+import { endSession } from "./sessions.js";
+import { ConflictError, NotFoundError, UserError } from "./user-error.js";
 
 export interface NewWorker {
   name: string;
@@ -31,6 +32,30 @@ export async function createWorker(db: Database, input: NewWorker): Promise<Work
     throw new ConflictError("This login is already taken");
   }
   return worker;
+}
+
+/**
+ * Replaces the Worker's password and ends their Session. Throws a `UserError` if the password is
+ * invalid, a `NotFoundError` if there is no such Worker.
+ */
+export async function setPassword(db: Database, workerId: number, password: string): Promise<void> {
+  const passwordHash = await hashPassword(parsePassword(password));
+  db.transaction((tx) => {
+    const { changes } = tx
+      .update(workers)
+      .set({ passwordHash })
+      .where(eq(workers.id, workerId))
+      .run();
+    if (changes === 0) {
+      throw workerNotFound();
+    }
+    endSession(tx, workerId);
+  });
+}
+
+/** The error for a request that refers to a Worker who does not exist. */
+export function workerNotFound(): NotFoundError {
+  return new NotFoundError("Worker not found");
 }
 
 function parseName(value: string): string {

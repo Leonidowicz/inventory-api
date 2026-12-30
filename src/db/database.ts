@@ -14,6 +14,9 @@ export function openDatabase(path: string) {
 
 export type Database = ReturnType<typeof openDatabase>;
 
+/** What both a database and a transaction on it can do. */
+export type DatabaseOrTransaction = Omit<Database, "$client">;
+
 /** Throws if the database cannot be read. */
 export function checkDatabase(db: Database): void {
   // Unlike "select 1", this makes SQLite read the database file itself.

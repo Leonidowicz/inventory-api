@@ -1,7 +1,7 @@
 import express, { Router } from "express";
 import { requireAdministrator } from "../authentication.js";
 import type { Database } from "../db/database.js";
-import { createWorker, listWorkers, workerData } from "../workers.js";
+import { createWorker, listWorkers, setPassword, workerData, workerNotFound } from "../workers.js";
 
 export function workersRouter(db: Database): Router {
   const router = Router();
@@ -31,5 +31,24 @@ export function workersRouter(db: Database): Router {
     res.status(201).json(workerData(worker));
   });
 
+  router.put("/workers/:id/password", express.json(), async (req, res) => {
+    // Without a JSON body, `req.body` is undefined.
+    const { password } = req.body ?? {};
+    if (typeof password !== "string") {
+      res.status(400).json({ error: "Send password as text in a JSON body" });
+      return;
+    }
+    await setPassword(db, parseWorkerId(req.params.id), password);
+    res.status(204).end();
+  });
+
   return router;
+}
+
+/** Anything but a plain whole number cannot be the id of an existing Worker. */
+function parseWorkerId(value: string): number {
+  if (!/^\d+$/.test(value)) {
+    throw workerNotFound();
+  }
+  return Number(value);
 }

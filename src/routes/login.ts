@@ -17,12 +17,12 @@ export function loginRouter(db: Database): Router {
     }
     const worker = findWorkerByLogin(db, login);
     const passwordMatches = await verifyPassword(password, worker?.passwordHash);
-    if (!worker || !passwordMatches) {
+    const session = worker && passwordMatches ? startSession(db, worker) : undefined;
+    if (!worker || !session) {
       res.status(401).json({ error: "Wrong login or password" });
       return;
     }
-    const { token, expiresAt } = startSession(db, worker.id);
-    setSessionCookie(res, token, expiresAt);
+    setSessionCookie(res, session.token, session.expiresAt);
     res.json(ownData(worker));
   });
 

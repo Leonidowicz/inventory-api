@@ -1,19 +1,10 @@
 import request from "supertest";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { createApp } from "../src/app.js";
-import { openDatabase, type Database } from "../src/db/database.js";
-import { applyMigrations } from "../src/db/migrations.js";
 import { createWorker } from "../src/workers.js";
-
-let db: Database;
-
-beforeEach(() => {
-  db = openDatabase(":memory:");
-  applyMigrations(db);
-});
+import { db } from "./migrated-database.js";
 
 afterEach(() => {
-  db.$client.close();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
