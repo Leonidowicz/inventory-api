@@ -158,7 +158,8 @@ async function addTaras() {
   const administrator = await signInAsAdministrator();
   const added = await administrator.post("/workers").send(taras);
   expect(added.status).toBe(201);
-  return { administrator, passwordPath: `/workers/${added.body.id}/password` };
+  const workerPath = `/workers/${added.body.id}`;
+  return { administrator, workerPath, passwordPath: `${workerPath}/password` };
 }
 
 /** Tries to sign in, whether or not the password is right. */
@@ -253,6 +254,20 @@ test("setting a password without a Session returns 401 and changes nothing", asy
   expect((await trySignIn("taras", taras.password)).status).toBe(200);
 });
 
+/** Checks that no sign-in left a valid Session and that at least one was refused for being late. */
+async function expectNoValidSession(signIns: request.Response[]) {
+  for (const response of signIns) {
+    const cookie = response.get("Set-Cookie")?.[0].split(";")[0] ?? "";
+    expect((await request(createApp(db)).get("/me").set("Cookie", cookie)).status).toBe(401);
+  }
+  const lateSignIns = signIns.filter(({ status }) => status === 401);
+  expect(lateSignIns).not.toHaveLength(0);
+  for (const response of lateSignIns) {
+    expect(response.body).toEqual({ error: "Wrong login or password" });
+    expect(response.get("Set-Cookie")).toBeUndefined();
+  }
+}
+
 test("a sign-in with the old password during the change leaves no valid Session", async () => {
   const { administrator, passwordPath } = await addTaras();
 
@@ -264,15 +279,167 @@ test("a sign-in with the old password during the change leaves no valid Session"
   ]);
 
   expect(changed.status).toBe(204);
-  for (const response of signIns) {
-    const cookie = response.get("Set-Cookie")?.[0].split(";")[0] ?? "";
-    expect((await request(createApp(db)).get("/me").set("Cookie", cookie)).status).toBe(401);
-  }
-  const lateSignIns = signIns.filter(({ status }) => status === 401);
-  expect(lateSignIns).not.toHaveLength(0);
-  for (const response of lateSignIns) {
-    expect(response.body).toEqual({ error: "Wrong login or password" });
-    expect(response.get("Set-Cookie")).toBeUndefined();
-  }
+  await expectNoValidSession(signIns);
   expect((await trySignIn("taras", newPassword)).status).toBe(200);
+});
+
+test("deactivation ends the Worker's Session and stops them signing in, but keeps their record", async () => {
+  const { administrator, workerPath } = await addTaras();
+  const worker = await signIn("taras", taras.password);
+
+  const response = await administrator.post(`${workerPath}/deactivate`);
+
+  expect(response.status).toBe(204);
+  expect((await worker.get("/me")).status).toBe(401);
+  const rightPassword = await trySignIn("taras", taras.password);
+  const wrongPassword = await trySignIn("taras", "wrong password");
+  expect(rightPassword.status).toBe(401);
+  expect(rightPassword.body).toEqual({ error: "Wrong login or password" });
+  const withoutDate = ({ headers }: request.Response) => ({ ...headers, date: undefined });
+  expect(wrongPassword.body).toEqual(rightPassword.body);
+  expect(withoutDate(rightPassword)).toEqual(withoutDate(wrongPassword));
+  const id = expect.any(Number);
+  expect((await administrator.get("/workers")).body).toEqual([
+    { id, name: "Olena Koval", login: "olena", role: "administrator", active: true },
+    { id, name: "Taras Bondar", login: "taras", role: "storekeeper", active: false },
+  ]);
+  expect((await administrator.post("/workers").send(taras)).status).toBe(409);
+});
+
+test("the only active Administrator cannot be deactivated, not even by themselves", async () => {
+  const { administrator, workerPath } = await addTaras();
+  const { id } = (await administrator.get("/me")).body;
+  // Neither an active Storekeeper nor a Deactivated Administrator can manage Workers instead.
+  const second = await administrator
+    .post("/workers")
+    .send({ ...taras, login: "ivan", role: "administrator" });
+  const secondPath = `/workers/${second.body.id}`;
+  expect((await administrator.post(`${secondPath}/deactivate`)).status).toBe(204);
+
+  const response = await administrator.post(`/workers/${id}/deactivate`);
+
+  expect(response.status).toBe(409);
+  expect(response.body).toEqual({ error: "The last active Administrator cannot be deactivated" });
+  expect((await administrator.get("/me")).status).toBe(200);
+  // Others can still be deactivated, and repeating a deactivation is still harmless.
+  expect((await administrator.post(`${workerPath}/deactivate`)).status).toBe(204);
+  expect((await administrator.post(`${secondPath}/deactivate`)).status).toBe(204);
+});
+
+test("activation lets the Worker sign in again, but does not bring back their old Session", async () => {
+  const { administrator, workerPath } = await addTaras();
+  const worker = await signIn("taras", taras.password);
+  await administrator.post(`${workerPath}/deactivate`);
+
+  const response = await administrator.post(`${workerPath}/activate`);
+
+  expect(response.status).toBe(204);
+  expect((await worker.get("/me")).status).toBe(401);
+  expect((await trySignIn("taras", taras.password)).status).toBe(200);
+  expect((await worker.get("/me")).status).toBe(401);
+});
+
+test("a password set for a Deactivated Worker works only after they are activated", async () => {
+  const { administrator, workerPath, passwordPath } = await addTaras();
+  await administrator.post(`${workerPath}/deactivate`);
+
+  const response = await administrator.put(passwordPath).send({ password: newPassword });
+
+  expect(response.status).toBe(204);
+  expect((await trySignIn("taras", newPassword)).status).toBe(401);
+  expect((await administrator.post(`${workerPath}/activate`)).status).toBe(204);
+  expect((await trySignIn("taras", taras.password)).status).toBe(401);
+  expect((await trySignIn("taras", newPassword)).status).toBe(200);
+});
+
+test("an Administrator deactivates themselves while another active Administrator exists", async () => {
+  const administrator = await signInAsAdministrator();
+  const { id } = (await administrator.get("/me")).body;
+  await administrator.post("/workers").send({ ...taras, role: "administrator" });
+
+  const response = await administrator.post(`/workers/${id}/deactivate`);
+
+  expect(response.status).toBe(204);
+  expect((await administrator.get("/me")).status).toBe(401);
+  expect((await trySignIn("olena", "correct horse")).status).toBe(401);
+});
+
+test("repeating a deactivation or an activation changes nothing", async () => {
+  const { administrator, workerPath } = await addTaras();
+  const activeStates = async () =>
+    (await administrator.get("/workers")).body.map((worker: { active: boolean }) => worker.active);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect((await administrator.post(`${workerPath}/deactivate`)).status).toBe(204);
+    expect(await activeStates()).toEqual([true, false]);
+  }
+  expect((await administrator.post(`${workerPath}/activate`)).status).toBe(204);
+  const worker = await signIn("taras", taras.password);
+  expect((await administrator.post(`${workerPath}/activate`)).status).toBe(204);
+  expect(await activeStates()).toEqual([true, true]);
+  expect((await worker.get("/me")).status).toBe(200);
+});
+
+const accessActions = ["deactivate", "activate"];
+
+test.each(accessActions)("to %s a Worker who does not exist returns 404", async (action) => {
+  const administrator = await signInAsAdministrator();
+
+  for (const id of ["999", "abc"]) {
+    const response = await administrator.post(`/workers/${id}/${action}`);
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: "Worker not found" });
+  }
+});
+
+/** Adds Ivan, a Storekeeper whom `action` would change: only a Deactivated Worker can be activated. */
+async function addIvanFor(action: string, administrator: Awaited<ReturnType<typeof signIn>>) {
+  const added = await administrator.post("/workers").send({ ...taras, login: "ivan" });
+  const ivanPath = `/workers/${added.body.id}`;
+  if (action === "activate") {
+    expect((await administrator.post(`${ivanPath}/deactivate`)).status).toBe(204);
+  }
+  return ivanPath;
+}
+
+test.each(accessActions)("a Storekeeper cannot %s a Worker", async (action) => {
+  const { administrator } = await addTaras();
+  const ivanPath = await addIvanFor(action, administrator);
+  const before = (await administrator.get("/workers")).body;
+  const storekeeper = await signIn("taras", taras.password);
+
+  const response = await storekeeper.post(`${ivanPath}/${action}`);
+
+  expect(response.status).toBe(403);
+  expect(response.body).toEqual({ error: "Only an Administrator can do this" });
+  expect((await administrator.get("/workers")).body).toEqual(before);
+});
+
+test.each(accessActions)("to %s a Worker without a Session returns 401", async (action) => {
+  const administrator = await signInAsAdministrator();
+  const ivanPath = await addIvanFor(action, administrator);
+  const before = (await administrator.get("/workers")).body;
+
+  const response = await request(createApp(db)).post(`${ivanPath}/${action}`);
+
+  expect(response.status).toBe(401);
+  expect(response.body).toEqual({ error: "Sign in to continue" });
+  expect((await administrator.get("/workers")).body).toEqual(before);
+});
+
+test("a sign-in that overlaps with deactivation leaves no valid Session", async () => {
+  const { administrator, workerPath } = await addTaras();
+
+  // By default Node hashes four passwords at a time, so with this many sign-ins some are very likely
+  // to finish checking the password after the deactivation. It is sent last, so that they find the
+  // Worker still active.
+  const signingIn = Promise.all(
+    Array.from({ length: 12 }, () => trySignIn("taras", taras.password)),
+  );
+  const deactivated = await administrator.post(`${workerPath}/deactivate`);
+  const signIns = await signingIn;
+
+  expect(deactivated.status).toBe(204);
+  await expectNoValidSession(signIns);
 });

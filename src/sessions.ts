@@ -8,8 +8,8 @@ const sessionLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 /**
  * Starts a Session in place of the Worker's previous one. The returned token is not stored.
  *
- * Checking a password takes time, so `worker` may be out of date. If their password has changed
- * since they were read, does nothing and returns undefined.
+ * Checking a password takes time, so `worker` may be out of date. If they are deactivated or their
+ * password has changed since they were read, does nothing and returns undefined.
  */
 export function startSession(db: Database, worker: Worker) {
   const token = randomBytes(32).toString("base64url");
@@ -18,11 +18,11 @@ export function startSession(db: Database, worker: Worker) {
   const started = db.transaction(
     (tx) => {
       const current = tx
-        .select({ passwordHash: workers.passwordHash })
+        .select({ passwordHash: workers.passwordHash, active: workers.active })
         .from(workers)
         .where(eq(workers.id, worker.id))
         .get();
-      if (current?.passwordHash !== worker.passwordHash) {
+      if (!current?.active || current.passwordHash !== worker.passwordHash) {
         return false;
       }
       tx.insert(sessions)

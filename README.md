@@ -1,6 +1,6 @@
 # Inventory API
 
-Inventory management API for a small shop. So far Workers can sign in, see their own data and log out, and Administrators can add and list Workers and set their passwords.
+Inventory management API for a small shop. So far Workers can sign in, see their own data and log out, and Administrators can add and list Workers, set their passwords, and deactivate or activate them.
 
 Stack: TypeScript, Express, Drizzle, SQLite.
 
@@ -29,12 +29,14 @@ Every endpoint except `GET /health` and `POST /login` requires a Session. Withou
 | Request | What it does | Responses |
 | --- | --- | --- |
 | `GET /health` | Check that the API works | `200` and `{ "status": "ok" }`, or `503` and `{ "status": "error" }` when the database does not work; the details are in the server console |
-| `POST /login` | Sign in with `login` and `password` in a JSON body | `200`, your own data and the Session cookie; `400` when something is missing; `401` when the Login or password is wrong |
+| `POST /login` | Sign in with `login` and `password` in a JSON body | `200`, your own data and the Session cookie; `400` when something is missing; `401` when the Login or password is wrong or the Worker is deactivated |
 | `POST /logout` | End your Session | `204`, and the Session cookie is cleared |
 | `GET /me` | Show who is signed in | `200` and your own data |
 | `GET /workers` | List all Workers. Administrators only | `200` and a list of Workers; `403` for a Storekeeper |
 | `POST /workers` | Add a Worker with `name`, `login`, `role` (`administrator` or `storekeeper`) and an initial `password` in a JSON body. Administrators only | `201` and the new Worker; `400` when the data is invalid; `403` for a Storekeeper; `409` when the Login is taken |
 | `PUT /workers/:id/password` | Set a new `password` in a JSON body for any Worker, including yourself. Administrators only | `204`, and the Worker's Session ends; `400` when the password is missing or invalid; `403` for a Storekeeper; `404` when there is no such Worker |
+| `POST /workers/:id/deactivate` | Withdraw the access of any Worker, including yourself; their record and Login are kept. Administrators only | `204`, and the Worker's Session ends; `403` for a Storekeeper; `404` when there is no such Worker; `409` for the last active Administrator |
+| `POST /workers/:id/activate` | Let a Deactivated Worker sign in again with their existing password. Administrators only | `204`; `403` for a Storekeeper; `404` when there is no such Worker |
 
 Your own data looks like this:
 
@@ -50,7 +52,7 @@ For Administrators, a Worker also shows whether they are active:
 
 A new Worker is active and can sign in straight away.
 
-The Session cookie works for seven days. Signing in again ends the previous Session, and logging out or getting a new password ends the current one immediately.
+The Session cookie works for seven days. Signing in again ends the previous Session, and logging out, getting a new password or being deactivated ends the current one immediately.
 
 Errors look like this: `{ "error": "Wrong login or password" }`.
 

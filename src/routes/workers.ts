@@ -1,7 +1,15 @@
 import express, { Router } from "express";
 import { requireAdministrator } from "../authentication.js";
 import type { Database } from "../db/database.js";
-import { createWorker, listWorkers, setPassword, workerData, workerNotFound } from "../workers.js";
+import {
+  activateWorker,
+  createWorker,
+  deactivateWorker,
+  listWorkers,
+  setPassword,
+  workerData,
+  workerNotFound,
+} from "../workers.js";
 
 export function workersRouter(db: Database): Router {
   const router = Router();
@@ -39,6 +47,16 @@ export function workersRouter(db: Database): Router {
       return;
     }
     await setPassword(db, parseWorkerId(req.params.id), password);
+    res.status(204).end();
+  });
+
+  router.post("/workers/:id/deactivate", (req, res) => {
+    deactivateWorker(db, parseWorkerId(req.params.id));
+    res.status(204).end();
+  });
+
+  router.post("/workers/:id/activate", (req, res) => {
+    activateWorker(db, parseWorkerId(req.params.id));
     res.status(204).end();
   });
 
