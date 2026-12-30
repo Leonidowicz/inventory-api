@@ -1,6 +1,6 @@
 # Worker authentication
 
-Status: ready-for-agent
+Status: done
 
 Terms such as Worker, Administrator and Session are defined in `GLOSSARY.md`.
 
