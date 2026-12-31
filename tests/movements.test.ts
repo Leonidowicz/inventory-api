@@ -2,9 +2,7 @@ import request from "supertest";
 import { describe, expect, test } from "vitest";
 import { createApp } from "../src/app.js";
 import { db } from "./migrated-database.js";
-import { signInAsAdministrator, signInAsStorekeeper } from "./signed-in-clients.js";
-
-type Client = Awaited<ReturnType<typeof signInAsAdministrator>>;
+import { signInAsAdministrator, signInAsStorekeeper, type Client } from "./signed-in-clients.js";
 
 /** Adds a Product with this SKU and returns its address. */
 async function addProduct(administrator: Client, sku = "NAIL-50"): Promise<string> {

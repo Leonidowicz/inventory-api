@@ -1,6 +1,6 @@
 # Inventory API
 
-Inventory management API for a small shop. So far Workers can sign in, see their own data, see Products with their Stock and history, record Receipts and Withdrawals and log out, and Administrators can also record Corrections, add Products, add and list Workers, set their passwords, and deactivate or activate them.
+Inventory management API for a small shop. So far Workers can sign in, see their own data, see Products with their Stock and history, record Receipts and Withdrawals and log out, and Administrators can also record Corrections, add, change and delete Products, add and list Workers, set their passwords, and deactivate or activate them.
 
 Stack: TypeScript, Express, Drizzle, SQLite.
 
@@ -40,6 +40,8 @@ Every endpoint except `GET /health` and `POST /login` requires a Session. Withou
 | `GET /products` | List all Products, ordered by SKU | `200` and a list of Products |
 | `GET /products/:id` | Show one Product | `200` and the Product; `404` when there is no such Product |
 | `POST /products` | Add a Product with `name`, `sku` and `unit` (`piece`, `kilogram`, `litre` or `metre`) in a JSON body. Administrators only | `201` and the new Product; `400` when the data is invalid; `403` for a Storekeeper; `409` when the SKU is taken |
+| `PATCH /products/:id` | Change any of `name`, `sku` and `unit` of a Product in a JSON body, under the same rules as for adding one; the fields not sent stay as they are. Administrators only | `200` and the changed Product; `400` when the data is invalid or none of the three is sent; `403` for a Storekeeper; `404` when there is no such Product; `409` when the SKU is taken by another Product, or the Unit would change but the Product has Movements |
+| `DELETE /products/:id` | Delete a Product added by mistake. Administrators only | `204`; `403` for a Storekeeper; `404` when there is no such Product; `409` when the Product has Movements |
 | `GET /products/:id/movements` | Show the history of a Product: all its Movements, newest first | `200` and a list of Movements; `404` when there is no such Product |
 | `POST /products/:id/receipts` | Record a Receipt with `quantity` (a whole number from 1 to 1,000,000) and an optional `comment` (at most 500 characters) in a JSON body | `201` and the new Movement; `400` when the data is invalid; `404` when there is no such Product |
 | `POST /products/:id/withdrawals` | Record a Withdrawal with `quantity` and an optional `comment` in a JSON body, under the same rules as for a Receipt | `201` and the new Movement; `400` when the data is invalid; `404` when there is no such Product; `409` when there is not enough Stock, with the available quantity |
@@ -66,6 +68,8 @@ A Product looks like this:
 ```
 
 The SKU is always returned in uppercase, and its letter case does not matter when checking whether it is taken. Different Products may have the same Name. Stock is calculated from the Product's Movements, so a new Product has zero Stock. Stock is never negative: a Withdrawal or a Correction that would take it below zero is refused with a message such as `Not enough stock: 40 available`, and nothing is recorded.
+
+Once a Product has Movements, its Unit cannot change and it cannot be deleted; its Name and SKU can still change. When any part of a change is refused, nothing is changed. The SKU of a deleted Product can be used again, but its id is never given to another Product.
 
 A Movement looks like this:
 

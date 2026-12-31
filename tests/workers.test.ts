@@ -2,7 +2,7 @@ import request from "supertest";
 import { expect, test } from "vitest";
 import { createApp } from "../src/app.js";
 import { db } from "./migrated-database.js";
-import { signIn, signInAsAdministrator } from "./signed-in-clients.js";
+import { signIn, signInAsAdministrator, type Client } from "./signed-in-clients.js";
 
 const taras = {
   name: "Taras Bondar",
@@ -379,7 +379,7 @@ test.each(accessActions)("to %s a Worker who does not exist returns 404", async 
 });
 
 /** Adds Ivan, a Storekeeper whom `action` would change: only a Deactivated Worker can be activated. */
-async function addIvanFor(action: string, administrator: Awaited<ReturnType<typeof signIn>>) {
+async function addIvanFor(action: string, administrator: Client) {
   const added = await administrator.post("/workers").send({ ...taras, login: "ivan" });
   const ivanPath = `/workers/${added.body.id}`;
   if (action === "activate") {

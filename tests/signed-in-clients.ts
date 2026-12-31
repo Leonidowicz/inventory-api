@@ -4,6 +4,9 @@ import { createApp } from "../src/app.js";
 import { createWorker } from "../src/workers.js";
 import { db } from "./migrated-database.js";
 
+/** A client that sends the Session cookie of a signed-in Worker with every request. */
+export type Client = Awaited<ReturnType<typeof signIn>>;
+
 /** Signs in and returns a client that sends the Session cookie with every request. */
 export async function signIn(login: string, password: string) {
   const client = request.agent(createApp(db));
